@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -114,6 +115,43 @@ Here is JSON:
       expect(await reloaded.loadTargetLanguage(), 'English');
     },
   );
+
+  test('fresh settings do not install provider templates', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PersistedAppSettingsStore();
+    expect(await store.loadProviders(), isEmpty);
+    expect(await store.loadSelectedProviderId(), isNull);
+  });
+
+  test('saved providers and keys survive reload until removed', () async {
+    final prefs = <String, Object>{
+      'lexicard.providers.v1':
+          '[{"id":"openrouter","name":"OpenRouter","baseUrl":"https://openrouter.ai/api/v1","model":"saved-model"}]',
+      'lexicard.selectedProviderId.v1': 'openrouter',
+    };
+    SharedPreferences.setMockInitialValues(prefs);
+    FlutterSecureStorage.setMockInitialValues({
+      'lexicard.providerApiKey.openrouter': 'saved-key',
+    });
+    addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
+    final store = PersistedAppSettingsStore();
+    final profile = (await store.loadProviders()).single;
+    expect(profile.model, 'saved-model');
+    expect(profile.apiKey, 'saved-key');
+    expect(await store.loadSelectedProviderId(), profile.id);
+
+    await store.saveProviders([]);
+    await store.saveSelectedProviderId(null);
+    final reloaded = PersistedAppSettingsStore();
+    expect(await reloaded.loadProviders(), isEmpty);
+    expect(await reloaded.loadSelectedProviderId(), isNull);
+    expect(
+      await const FlutterSecureStorage().read(
+        key: 'lexicard.providerApiKey.openrouter',
+      ),
+      isNull,
+    );
+  });
 
   test('copied card labels match the language pair', () {
     final fields = TranslatorFields(

@@ -238,6 +238,17 @@ class AiProviderProfile {
   final String model;
   final String apiKey;
 
+  TranslatorSettings translationSettings({
+    required String sourceLanguage,
+    required String targetLanguage,
+  }) => TranslatorSettings(
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    model: model,
+    sourceLanguage: sourceLanguage,
+    targetLanguage: targetLanguage,
+  );
+
   AiProviderProfile copyWith({
     String? id,
     String? name,
@@ -268,26 +279,29 @@ class AiProviderProfile {
       );
 }
 
-const defaultProviders = [
-  AiProviderProfile(
-    id: 'openrouter',
-    name: 'OpenRouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'anthropic/claude-3.5-sonnet',
-  ),
-  AiProviderProfile(
-    id: 'ollama-cloud',
-    name: 'Ollama',
-    baseUrl: 'https://ollama.com/v1',
-    model: 'qwen3:4b',
-  ),
+class ProviderTemplate {
+  const ProviderTemplate(this.name, [this.baseUrl]);
+
+  final String name;
+  final String? baseUrl;
+}
+
+const providerTemplates = [
+  ProviderTemplate('OpenAI', 'https://api.openai.com/v1'),
+  ProviderTemplate('OpenRouter', 'https://openrouter.ai/api/v1'),
+  ProviderTemplate('DeepInfra', 'https://api.deepinfra.com/v1/openai'),
+  ProviderTemplate('DeepSeek', 'https://api.deepseek.com/v1'),
+  ProviderTemplate('Groq', 'https://api.groq.com/openai/v1'),
+  ProviderTemplate('Mistral', 'https://api.mistral.ai/v1'),
+  ProviderTemplate('Ollama Cloud', 'https://ollama.com/v1'),
+  ProviderTemplate('Custom endpoint'),
 ];
 
 abstract class AppSettingsStore {
   Future<List<AiProviderProfile>> loadProviders();
   Future<void> saveProviders(List<AiProviderProfile> providers);
   Future<String?> loadSelectedProviderId();
-  Future<void> saveSelectedProviderId(String providerId);
+  Future<void> saveSelectedProviderId(String? providerId);
   Future<String?> loadSourceLanguage();
   Future<void> saveSourceLanguage(String language);
   Future<String?> loadTargetLanguage();
@@ -310,7 +324,7 @@ class PersistedAppSettingsStore implements AppSettingsStore {
   Future<List<AiProviderProfile>> loadProviders() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_providersKey);
-    var providers = defaultProviders;
+    var providers = <AiProviderProfile>[];
     if (raw != null && raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw) as List<dynamic>;
@@ -328,11 +342,8 @@ class PersistedAppSettingsStore implements AppSettingsStore {
                   item.model.trim().isNotEmpty,
             )
             .toList();
-        if (providers.isEmpty) {
-          providers = defaultProviders;
-        }
       } catch (_) {
-        providers = defaultProviders;
+        providers = [];
       }
     }
 
@@ -377,11 +388,14 @@ class PersistedAppSettingsStore implements AppSettingsStore {
       (await SharedPreferences.getInstance()).getString(_selectedProviderKey);
 
   @override
-  Future<void> saveSelectedProviderId(String providerId) async =>
-      (await SharedPreferences.getInstance()).setString(
-        _selectedProviderKey,
-        providerId,
-      );
+  Future<void> saveSelectedProviderId(String? providerId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (providerId == null) {
+      await prefs.remove(_selectedProviderKey);
+    } else {
+      await prefs.setString(_selectedProviderKey, providerId);
+    }
+  }
 
   @override
   Future<String?> loadSourceLanguage() async =>
@@ -412,7 +426,7 @@ class InMemoryAppSettingsStore implements AppSettingsStore {
     this._selectedProviderId,
     this._sourceLanguage,
     this._targetLanguage,
-  }) : _providers = List.of(providers ?? defaultProviders);
+  }) : _providers = List.of(providers ?? const []);
 
   List<AiProviderProfile> _providers;
   String? _selectedProviderId;
@@ -431,7 +445,7 @@ class InMemoryAppSettingsStore implements AppSettingsStore {
   Future<String?> loadSelectedProviderId() async => _selectedProviderId;
 
   @override
-  Future<void> saveSelectedProviderId(String providerId) async {
+  Future<void> saveSelectedProviderId(String? providerId) async {
     _selectedProviderId = providerId;
   }
 
@@ -577,20 +591,17 @@ class TranslatorHome extends StatefulWidget {
 class _TranslatorHomeState extends State<TranslatorHome> {
   final _word = TextEditingController();
 
-  List<AiProviderProfile> _providers = defaultProviders;
-  String _selectedProviderId = defaultProviders.first.id;
+  List<AiProviderProfile> _providers = [];
+  String? _selectedProviderId;
   String _sourceLanguage = defaultSourceLanguage;
   String _targetLanguage = defaultTargetLanguage;
   TranslatorFields? _fields;
   String? _status;
   bool _loading = false;
-  bool _testing = false;
   bool _settingsLoading = true;
 
-  AiProviderProfile get _selectedProvider => _providers.firstWhere(
-    (provider) => provider.id == _selectedProviderId,
-    orElse: () => _providers.first,
-  );
+  AiProviderProfile? get _selectedProvider =>
+      _providers.where((item) => item.id == _selectedProviderId).firstOrNull;
 
   @override
   void initState() {
@@ -612,11 +623,11 @@ class _TranslatorHomeState extends State<TranslatorHome> {
     final targetLanguage = await widget.settingsStore.loadTargetLanguage();
     if (!mounted) return;
     setState(() {
-      _providers = providers.isEmpty ? defaultProviders : providers;
+      _providers = providers;
       _selectedProviderId =
-          _providers.any((provider) => provider.id == selectedProviderId)
-          ? selectedProviderId!
-          : _providers.first.id;
+          providers.any((provider) => provider.id == selectedProviderId)
+          ? selectedProviderId
+          : providers.firstOrNull?.id;
       _sourceLanguage = sourceLanguages.contains(sourceLanguage)
           ? sourceLanguage!
           : defaultSourceLanguage;
@@ -627,14 +638,6 @@ class _TranslatorHomeState extends State<TranslatorHome> {
     });
   }
 
-  TranslatorSettings _settings() => TranslatorSettings(
-    baseUrl: _selectedProvider.baseUrl,
-    apiKey: _selectedProvider.apiKey,
-    model: _selectedProvider.model,
-    sourceLanguage: _sourceLanguage,
-    targetLanguage: _targetLanguage,
-  );
-
   Future<void> _openSettings() async {
     final result = await Navigator.of(context).push<AppSettingsResult>(
       MaterialPageRoute(
@@ -644,6 +647,7 @@ class _TranslatorHomeState extends State<TranslatorHome> {
           sourceLanguage: _sourceLanguage,
           targetLanguage: _targetLanguage,
           settingsStore: widget.settingsStore,
+          translator: widget.translator,
         ),
       ),
     );
@@ -668,7 +672,8 @@ class _TranslatorHomeState extends State<TranslatorHome> {
   }
 
   Future<void> _translate() async {
-    if (_loading) return;
+    final provider = _selectedProvider;
+    if (_loading || provider == null) return;
     final word = _word.text.trim();
     if (word.isEmpty) {
       setState(() => _status = 'Type a word first.');
@@ -679,37 +684,24 @@ class _TranslatorHomeState extends State<TranslatorHome> {
       _status = null;
       _fields = null;
     });
-    final settings = _settings();
-    bool isCurrentPair() =>
+    final settings = provider.translationSettings(
+      sourceLanguage: _sourceLanguage,
+      targetLanguage: _targetLanguage,
+    );
+    bool isCurrent() =>
         mounted &&
+        identical(provider, _selectedProvider) &&
         settings.sourceLanguage == _sourceLanguage &&
         settings.targetLanguage == _targetLanguage;
 
     try {
       final result = await widget.translator.translate(word, settings);
-      if (isCurrentPair()) setState(() => _fields = result);
+      if (isCurrent()) setState(() => _fields = result);
     } catch (error) {
-      if (isCurrentPair()) setState(() => _status = error.toString());
+      if (isCurrent()) setState(() => _status = error.toString());
     } finally {
       if (mounted) {
         setState(() => _loading = false);
-      }
-    }
-  }
-
-  Future<void> _testApi() async {
-    setState(() {
-      _testing = true;
-      _status = 'Testing ${_selectedProvider.name}…';
-    });
-    try {
-      final reply = await widget.translator.testConnection(_settings());
-      setState(() => _status = 'API OK: $reply');
-    } catch (error) {
-      setState(() => _status = 'API error: $error');
-    } finally {
-      if (mounted) {
-        setState(() => _testing = false);
       }
     }
   }
@@ -739,9 +731,9 @@ class _TranslatorHomeState extends State<TranslatorHome> {
 
   @override
   Widget build(BuildContext context) {
+    final canTranslate = _selectedProvider != null;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('WordCard'),
         actions: [
           IconButton(
             key: const Key('settings-button'),
@@ -761,18 +753,17 @@ class _TranslatorHomeState extends State<TranslatorHome> {
                 if (_settingsLoading)
                   const Center(child: CircularProgressIndicator())
                 else ...[
-                  ProviderSummaryCard(
-                    provider: _selectedProvider,
-                    sourceLanguage: _sourceLanguage,
-                    targetLanguage: _targetLanguage,
-                    testing: _testing,
-                    onTest: _testApi,
+                  Text(
+                    '$_sourceLanguage → $_targetLanguage',
+                    semanticsLabel:
+                        'Translate from $_sourceLanguage to $_targetLanguage',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 16),
                   TextField(
                     key: const Key('word-input'),
                     controller: _word,
-                    autofocus: true,
+                    autofocus: canTranslate,
                     textInputAction: TextInputAction.done,
                     decoration: const InputDecoration(
                       labelText: 'Word',
@@ -783,9 +774,17 @@ class _TranslatorHomeState extends State<TranslatorHome> {
                   const SizedBox(height: 14),
                   FilledButton(
                     key: const Key('translate-button'),
-                    onPressed: _loading ? null : _translate,
+                    onPressed: !canTranslate || _loading ? null : _translate,
                     child: Text(_loading ? 'Translating…' : 'Translate'),
                   ),
+                  if (!canTranslate) ...[
+                    const SizedBox(height: 8),
+                    TextButton(
+                      key: const Key('setup-provider-button'),
+                      onPressed: _openSettings,
+                      child: const Text('Set up a provider to translate'),
+                    ),
+                  ],
                 ],
                 if (_status != null) ...[
                   const SizedBox(height: 12),
@@ -820,75 +819,6 @@ class _TranslatorHomeState extends State<TranslatorHome> {
   }
 }
 
-class ProviderSummaryCard extends StatelessWidget {
-  const ProviderSummaryCard({
-    required this.provider,
-    required this.sourceLanguage,
-    required this.targetLanguage,
-    required this.testing,
-    required this.onTest,
-    super.key,
-  });
-
-  final AiProviderProfile provider;
-  final String sourceLanguage;
-  final String targetLanguage;
-  final bool testing;
-  final VoidCallback onTest;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      key: const Key('provider-summary-card'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            const Icon(Icons.layers_outlined, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    provider.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    provider.model,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$sourceLanguage → $targetLanguage',
-                    semanticsLabel:
-                        'Translate from $sourceLanguage to $targetLanguage',
-                    style: const TextStyle(color: Colors.white70, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              key: const Key('test-api-button'),
-              onPressed: testing ? null : onTest,
-              icon: testing
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.wifi_tethering, size: 20),
-              tooltip: 'Test connection',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class AppSettingsResult {
   const AppSettingsResult({
     required this.providers,
@@ -898,7 +828,7 @@ class AppSettingsResult {
   });
 
   final List<AiProviderProfile> providers;
-  final String selectedProviderId;
+  final String? selectedProviderId;
   final String sourceLanguage;
   final String targetLanguage;
 }
@@ -910,14 +840,16 @@ class SettingsPage extends StatefulWidget {
     required this.sourceLanguage,
     required this.targetLanguage,
     required this.settingsStore,
+    required this.translator,
     super.key,
   });
 
   final List<AiProviderProfile> providers;
-  final String selectedProviderId;
+  final String? selectedProviderId;
   final String sourceLanguage;
   final String targetLanguage;
   final AppSettingsStore settingsStore;
+  final WordTranslator translator;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -925,12 +857,17 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late List<AiProviderProfile> _providers;
-  late String _selectedProviderId;
+  String? _selectedProviderId;
   late String _sourceLanguage;
   late String _targetLanguage;
   bool _saving = false;
+  bool _testing = false;
   Future<bool>? _saveInProgress;
   String? _error;
+  String? _connectionStatus;
+
+  AiProviderProfile? get _activeProvider =>
+      _providers.where((item) => item.id == _selectedProviderId).firstOrNull;
 
   @override
   void initState() {
@@ -998,14 +935,32 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _upsertProvider([AiProviderProfile? provider]) async {
     if (_saving) return;
+    ProviderTemplate? template;
+    if (provider == null) {
+      template = await Navigator.of(context).push<ProviderTemplate>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (context) => const _ProviderPicker(),
+        ),
+      );
+      if (!mounted || template == null) return;
+    } else {
+      template = providerTemplates
+          .where(
+            (item) =>
+                item.baseUrl == provider.baseUrl && item.name == provider.name,
+          )
+          .firstOrNull;
+    }
     final result = await showDialog<AiProviderProfile>(
       context: context,
-      builder: (context) => ProviderEditorDialog(provider: provider),
+      builder: (context) =>
+          ProviderEditorDialog(provider: provider, template: template),
     );
     if (result == null || !mounted) return;
     setState(() {
-      final index = _providers.indexWhere((item) => item.id == result.id);
-      if (index == -1) {
+      _connectionStatus = null;
+      if (_providers.every((item) => item.id != result.id)) {
         _providers = [..._providers, result];
         _selectedProviderId = result.id;
       } else {
@@ -1017,10 +972,38 @@ class _SettingsPageState extends State<SettingsPage> {
     await _persistSettings();
   }
 
-  Future<void> _selectProvider(String providerId) async {
-    if (_saving || providerId == _selectedProviderId) return;
-    setState(() => _selectedProviderId = providerId);
+  Future<void> _selectProvider(String? providerId) async {
+    if (_saving || providerId == null || providerId == _selectedProviderId) {
+      return;
+    }
+    setState(() {
+      _selectedProviderId = providerId;
+      _connectionStatus = null;
+    });
     await _persistSettings();
+  }
+
+  Future<void> _testApi(AiProviderProfile provider) async {
+    setState(() {
+      _testing = true;
+      _connectionStatus = 'Testing connection…';
+    });
+    final settings = provider.translationSettings(
+      sourceLanguage: _sourceLanguage,
+      targetLanguage: _targetLanguage,
+    );
+    String status;
+    try {
+      await widget.translator.testConnection(settings);
+      status = 'Connection OK.';
+    } catch (error) {
+      status = 'Connection failed: $error';
+    }
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      if (identical(provider, _activeProvider)) _connectionStatus = status;
+    });
   }
 
   Future<void> _pickLanguage({required bool source}) async {
@@ -1063,21 +1046,38 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _deleteProvider(AiProviderProfile provider) async {
     if (_saving) return;
-    if (_providers.length == 1) {
-      setState(() => _error = 'Keep at least one provider.');
-      return;
-    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${provider.name}?'),
+        content: const Text(
+          'This removes the provider and its saved API key from this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('confirm-remove-provider'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
     setState(() {
       _providers = _providers.where((item) => item.id != provider.id).toList();
-      if (_selectedProviderId == provider.id) {
-        _selectedProviderId = _providers.first.id;
-      }
+      _selectedProviderId = _providers.firstOrNull?.id;
+      _connectionStatus = null;
     });
     await _persistSettings();
   }
 
   @override
   Widget build(BuildContext context) {
+    final activeProvider = _activeProvider;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
@@ -1103,36 +1103,74 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 8),
             _languageTile(source: false),
             const SizedBox(height: 24),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Providers',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            Text('Providers', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            if (activeProvider == null)
+              const Text('No providers yet. Add one to start translating.')
+            else ...[
+              KeyedSubtree(
+                key: ValueKey(_selectedProviderId),
+                child: DropdownButtonFormField<String>(
+                  key: const Key('active-provider-selector'),
+                  initialValue: _selectedProviderId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Active provider',
                   ),
+                  items: [
+                    for (final provider in _providers)
+                      DropdownMenuItem(
+                        value: provider.id,
+                        child: Text(
+                          provider.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _saving ? null : _selectProvider,
                 ),
-                IconButton.filled(
-                  key: const Key('add-provider-button'),
-                  onPressed: _saving ? null : () => _upsertProvider(),
-                  icon: const Icon(Icons.add),
-                  tooltip: 'Add provider',
-                ),
-              ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    key: const Key('test-api-button'),
+                    onPressed: _saving || _testing
+                        ? null
+                        : () => _testApi(activeProvider),
+                    child: const Text('Test connection'),
+                  ),
+                  TextButton(
+                    key: const Key('edit-provider-button'),
+                    onPressed: _saving
+                        ? null
+                        : () => _upsertProvider(activeProvider),
+                    child: const Text('Edit'),
+                  ),
+                  TextButton(
+                    key: const Key('remove-provider-button'),
+                    onPressed: _saving
+                        ? null
+                        : () => _deleteProvider(activeProvider),
+                    child: const Text('Remove'),
+                  ),
+                ],
+              ),
+              if (_connectionStatus != null)
+                Semantics(liveRegion: true, child: Text(_connectionStatus!)),
+            ],
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const Key('add-provider-button'),
+              onPressed: _saving ? null : () => _upsertProvider(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add provider'),
             ),
             if (_error != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(_error!, key: const Key('settings-error-text')),
             ],
-            const SizedBox(height: 10),
-            ..._providers.map(
-              (provider) => ProviderSettingsCard(
-                provider: provider,
-                selected: provider.id == _selectedProviderId,
-                onSelect: () => _selectProvider(provider.id),
-                onEdit: () => _upsertProvider(provider),
-                onDelete: () => _deleteProvider(provider),
-              ),
-            ),
           ],
         ),
       ),
@@ -1140,91 +1178,29 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class ProviderSettingsCard extends StatelessWidget {
-  const ProviderSettingsCard({
-    required this.provider,
-    required this.selected,
-    required this.onSelect,
-    required this.onEdit,
-    required this.onDelete,
-    super.key,
-  });
-
-  final AiProviderProfile provider;
-  final bool selected;
-  final VoidCallback onSelect;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+class _ProviderPicker extends StatelessWidget {
+  const _ProviderPicker();
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      key: Key('provider-card-${provider.id}'),
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              provider.name,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              provider.model,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              provider.baseUrl,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white38, fontSize: 12),
-            ),
-            const SizedBox(height: 4),
-            Row(
+    return Scaffold(
+      appBar: AppBar(title: const Text('Add provider')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               children: [
-                Icon(
-                  provider.apiKey.isEmpty
-                      ? Icons.key_off_outlined
-                      : Icons.key_outlined,
-                  size: 15,
-                  color: Colors.white54,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  provider.apiKey.isEmpty ? 'No key' : 'Key saved',
-                  style: const TextStyle(color: Colors.white54, fontSize: 12),
-                ),
-                const Spacer(),
-                IconButton(
-                  key: Key('use-provider-${provider.id}'),
-                  onPressed: selected ? null : onSelect,
-                  icon: Icon(
-                    selected
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
+                for (final template in providerTemplates)
+                  ListTile(
+                    title: Text(template.name),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.pop(context, template),
                   ),
-                  tooltip: 'Use provider',
-                ),
-                IconButton(
-                  key: Key('edit-provider-${provider.id}'),
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'Edit',
-                ),
-                IconButton(
-                  key: Key('delete-provider-${provider.id}'),
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: 'Delete',
-                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1232,9 +1208,10 @@ class ProviderSettingsCard extends StatelessWidget {
 }
 
 class ProviderEditorDialog extends StatefulWidget {
-  const ProviderEditorDialog({this.provider, super.key});
+  const ProviderEditorDialog({this.provider, this.template, super.key});
 
   final AiProviderProfile? provider;
+  final ProviderTemplate? template;
 
   @override
   State<ProviderEditorDialog> createState() => _ProviderEditorDialogState();
@@ -1248,13 +1225,19 @@ class _ProviderEditorDialogState extends State<ProviderEditorDialog> {
   late final String _savedApiKey;
   String? _error;
 
+  bool get _isPreset => widget.template?.baseUrl != null;
+
   @override
   void initState() {
     super.initState();
     final provider = widget.provider;
     _savedApiKey = provider?.apiKey ?? '';
-    _name = TextEditingController(text: provider?.name ?? '');
-    _baseUrl = TextEditingController(text: provider?.baseUrl ?? '');
+    _name = TextEditingController(
+      text: provider?.name ?? (_isPreset ? widget.template!.name : ''),
+    );
+    _baseUrl = TextEditingController(
+      text: provider?.baseUrl ?? widget.template?.baseUrl ?? '',
+    );
     _model = TextEditingController(text: provider?.model ?? '');
     _apiKey = TextEditingController();
   }
@@ -1273,23 +1256,43 @@ class _ProviderEditorDialogState extends State<ProviderEditorDialog> {
     final baseUrl = _baseUrl.text.trim().replaceFirst(RegExp(r'/+$'), '');
     final model = _model.text.trim();
     final typedApiKey = _apiKey.text.trim();
-    final apiKey = typedApiKey.isEmpty && widget.provider != null
+    final savedBaseUrl = widget.provider?.baseUrl.replaceFirst(
+      RegExp(r'/+$'),
+      '',
+    );
+    final apiKey = typedApiKey.isEmpty && baseUrl == savedBaseUrl
         ? _savedApiKey
         : typedApiKey;
     final uri = Uri.tryParse(baseUrl);
     if (name.isEmpty || baseUrl.isEmpty || model.isEmpty) {
-      setState(() => _error = 'Name, base URL, and model are required.');
+      setState(
+        () => _error = _isPreset
+            ? 'Enter a model ID.'
+            : 'Enter a name, base URL, and model ID.',
+      );
       return;
     }
-    if (uri == null || !(uri.scheme == 'https' || uri.scheme == 'http')) {
-      setState(() => _error = 'Base URL must start with http:// or https://.');
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !(uri.scheme == 'https' || uri.scheme == 'http')) {
+      setState(
+        () => _error =
+            'Enter a valid HTTP or HTTPS base URL without a query or fragment.',
+      );
+      return;
+    }
+    if (_isPreset && apiKey.isEmpty) {
+      setState(() => _error = 'Enter an API key for ${widget.template!.name}.');
       return;
     }
     Navigator.of(context).pop(
       AiProviderProfile(
         id:
             widget.provider?.id ??
-            'custom-${DateTime.now().microsecondsSinceEpoch}',
+            'provider-${DateTime.now().microsecondsSinceEpoch}',
         name: name,
         baseUrl: baseUrl,
         model: model,
@@ -1307,48 +1310,59 @@ class _ProviderEditorDialogState extends State<ProviderEditorDialog> {
         side: const BorderSide(color: Color(0x33FFFFFF)),
         borderRadius: BorderRadius.circular(20),
       ),
-      title: Text(widget.provider == null ? 'Add provider' : 'Edit provider'),
+      title: Text(
+        widget.provider != null
+            ? 'Edit ${widget.provider!.name}'
+            : _isPreset
+            ? 'Set up ${widget.template!.name}'
+            : 'Add custom provider',
+      ),
       content: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: FocusTraversalGroup(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                key: const Key('provider-name-input'),
-                controller: _name,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('provider-base-url-input'),
-                controller: _baseUrl,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Base URL',
-                  hintText: 'https://api.example.com/v1',
+              if (!_isPreset) ...[
+                TextField(
+                  key: const Key('provider-name-input'),
+                  controller: _name,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: 'Name'),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('provider-base-url-input'),
+                  controller: _baseUrl,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Base URL',
+                    hintText: 'https://api.example.com/v1',
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               TextField(
                 key: const Key('provider-model-input'),
                 controller: _model,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Model'),
+                autocorrect: false,
+                decoration: const InputDecoration(labelText: 'Model ID'),
               ),
               const SizedBox(height: 10),
               TextField(
                 key: const Key('provider-api-key-input'),
                 controller: _apiKey,
                 obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
                 decoration: InputDecoration(
-                  labelText: 'API key',
+                  labelText: _isPreset ? 'API key' : 'API key (optional)',
                   hintText: _savedApiKey.isEmpty
-                      ? 'Saved securely on this device'
+                      ? null
                       : 'Leave blank to keep saved key',
                 ),
               ),

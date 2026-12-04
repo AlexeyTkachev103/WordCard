@@ -25,14 +25,11 @@ WordCard is a standalone Flutter vocabulary app for iOS. Look up a word in your 
 
 Use **Settings → Translate from** and **Translate to** to choose from more than 50 languages. The default is English → Russian. Choose **Auto-detect** as the source if you want the model to infer the input language. The card's definition, origin, and example are written in the source language; the translation is written in the target language. Translation and detection quality depend on your chosen model.
 
-## Default AI settings
+## Set up an AI provider
 
-The app defaults to OpenRouter-compatible settings:
+WordCard starts with no providers configured. Open **Settings → Add provider** and choose OpenAI, OpenRouter, DeepInfra, DeepSeek, Groq, Mistral, Ollama Cloud, or **Custom endpoint**. For a preset, enter your model ID and API key. For a custom OpenAI-compatible endpoint, also enter its name and base URL; an API key is optional if your endpoint does not require one.
 
-- Base URL: `https://openrouter.ai/api/v1`
-- Model: `anthropic/claude-3.5-sonnet`
-
-You can change these in the app settings screen, select Ollama, or add any custom OpenAI-compatible provider.
+Use **Active provider** to switch between saved profiles, and **Test connection** to check the selected endpoint. The model must support Chat Completions with JSON-object output for translations; a successful connection test does not check JSON mode. WordCard sends the text you want translated to your chosen provider.
 
 ## Local verification
 
@@ -53,7 +50,7 @@ The [**WordCard iOS IPA** workflow](.github/workflows/ios-ipa.yml) runs on pushe
 - Build number: the unique GitHub Actions run number
 - IPA name: `WordCard-Autosave-vVERSION-runNUMBER-COMMIT-unsigned.ipa`
 
-Download versioned unsigned IPAs from [GitHub Releases](https://github.com/AlexeyTkachev103/WordCard/releases). For an individual CI build, download the `WordCard-autosave-ios` artifact from the successful run's **Artifacts** section, or use the GitHub CLI:
+Download the versioned IPA from the `WordCard-autosave-ios` artifact on a successful run, or use the GitHub CLI:
 
 ```bash
 gh run list --workflow ios-ipa.yml

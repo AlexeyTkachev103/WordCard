@@ -33,6 +33,14 @@ class FakeTranslator implements WordTranslator {
   }
 }
 
+const _legacyProvider = AiProviderProfile(
+  id: 'openrouter',
+  name: 'OpenRouter',
+  baseUrl: 'https://openrouter.ai/api/v1',
+  model: 'legacy-model',
+  apiKey: 'saved-key',
+);
+
 Future<void> _pumpApp(
   WidgetTester tester,
   FakeTranslator translator, {
@@ -41,7 +49,9 @@ Future<void> _pumpApp(
   await tester.pumpWidget(
     LexiCardApp(
       translator: translator,
-      settingsStore: settingsStore ?? InMemoryAppSettingsStore(),
+      settingsStore:
+          settingsStore ??
+          InMemoryAppSettingsStore(providers: [_legacyProvider]),
     ),
   );
   await tester.pumpAndSettle();
@@ -55,6 +65,9 @@ void main() {
 
       expect(find.textContaining('Anki'), findsNothing);
       expect(find.textContaining('Obsidian'), findsNothing);
+      expect(find.text('WordCard'), findsNothing);
+      expect(find.text('OpenRouter'), findsNothing);
+      expect(find.text(_legacyProvider.model), findsNothing);
 
       await tester.enterText(
         find.byKey(const Key('word-input')),
@@ -82,33 +95,117 @@ void main() {
     },
   );
 
-  testWidgets('settings page selects built-in OpenAI-compatible providers', (
+  testWidgets('new installs have no active provider until one is saved', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(375, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final fake = FakeTranslator();
+    final store = InMemoryAppSettingsStore();
+    await _pumpApp(tester, fake, settingsStore: store);
+
+    final translate = find.byKey(const Key('translate-button'));
+    expect(tester.widget<FilledButton>(translate).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('word-input')), 'approach');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(fake.lastSettings, isNull);
+    await tester.tap(find.byKey(const Key('setup-provider-button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('No providers yet. Add one to start translating.'),
+      findsOneWidget,
+    );
+    expect(await store.loadProviders(), isEmpty);
+    expect(await store.loadSelectedProviderId(), isNull);
+
+    await tester.tap(find.byKey(const Key('add-provider-button')));
+    await tester.pumpAndSettle();
+    for (final name in [
+      'OpenAI',
+      'OpenRouter',
+      'DeepInfra',
+      'DeepSeek',
+      'Groq',
+      'Mistral',
+      'Ollama Cloud',
+      'Custom endpoint',
+    ]) {
+      expect(find.widgetWithText(ListTile, name), findsOneWidget);
+    }
+    await tester.tap(find.widgetWithText(ListTile, 'Groq'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('provider-name-input')), findsNothing);
+    expect(find.byKey(const Key('provider-base-url-input')), findsNothing);
+    expect(await store.loadProviders(), isEmpty);
+    await tester.enterText(
+      find.byKey(const Key('provider-model-input')),
+      'test-model',
+    );
+    await tester.tap(find.byKey(const Key('save-provider-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter an API key for Groq.'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('provider-api-key-input')),
+      'test-key',
+    );
+    await tester.tap(find.byKey(const Key('save-provider-button')));
+    await tester.pumpAndSettle();
+    final saved = (await store.loadProviders()).single;
+    expect(saved.name, 'Groq');
+    expect(await store.loadSelectedProviderId(), saved.id);
+    await tester.tap(find.byKey(const Key('save-settings-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Groq'), findsNothing);
+    expect(find.text('test-model'), findsNothing);
+    await tester.tap(translate);
+    await tester.pumpAndSettle();
+    expect(fake.lastSettings!.baseUrl, 'https://api.groq.com/openai/v1');
+    expect(fake.lastSettings!.model, 'test-model');
+  });
+
+  testWidgets('provider selector switches between saved profiles', (
     tester,
   ) async {
     final fake = FakeTranslator();
-    await _pumpApp(tester, fake);
-
-    expect(find.text('OpenRouter'), findsOneWidget);
-    expect(find.text('Ollama'), findsNothing);
-
+    final other = _legacyProvider.copyWith(
+      id: 'other',
+      name: 'Second provider',
+      model: 'second-model',
+    );
+    final store = InMemoryAppSettingsStore(
+      providers: [_legacyProvider, other],
+      selectedProviderId: _legacyProvider.id,
+    );
+    await _pumpApp(tester, fake, settingsStore: store);
     await tester.tap(find.byKey(const Key('settings-button')));
     await tester.pumpAndSettle();
-    expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Ollama'), findsOneWidget);
-
-    await tester.drag(find.byType(ListView), const Offset(0, -260));
+    await tester.tap(find.byKey(const Key('active-provider-selector')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('use-provider-ollama-cloud')));
-    await tester.tap(find.byKey(const Key('save-settings-button')));
+    await tester.tap(find.text(other.name).last);
     await tester.pumpAndSettle();
-
-    await tester.enterText(find.byKey(const Key('word-input')), 'approach');
-    await tester.ensureVisible(find.byKey(const Key('translate-button')));
-    await tester.tap(find.byKey(const Key('translate-button')));
+    expect(await store.loadSelectedProviderId(), other.id);
+    await tester.tap(find.byKey(const Key('test-api-button')));
     await tester.pumpAndSettle();
+    expect(fake.lastSettings!.model, other.model);
+  });
 
-    expect(fake.lastSettings!.baseUrl, 'https://ollama.com/v1');
-    expect(fake.lastSettings!.model, 'qwen3:4b');
+  testWidgets('removing the last provider returns to the setup state', (
+    tester,
+  ) async {
+    final store = InMemoryAppSettingsStore(providers: [_legacyProvider]);
+    await _pumpApp(tester, FakeTranslator(), settingsStore: store);
+    await tester.tap(find.byKey(const Key('settings-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('remove-provider-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove OpenRouter?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('confirm-remove-provider')));
+    await tester.pumpAndSettle();
+    expect(await store.loadProviders(), isEmpty);
+    expect(await store.loadSelectedProviderId(), isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setup-provider-button')), findsOneWidget);
   });
 
   testWidgets('custom provider and API key are saved then used', (
@@ -121,6 +218,10 @@ void main() {
     await tester.tap(find.byKey(const Key('settings-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-provider-button')));
+    await tester.pumpAndSettle();
+    final custom = find.widgetWithText(ListTile, 'Custom endpoint');
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -144,8 +245,8 @@ void main() {
     await tester.tap(find.byKey(const Key('save-settings-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('DeepInfra'), findsOneWidget);
-    expect(find.text('meta-llama/Llama-3.3-70B-Instruct'), findsOneWidget);
+    expect(find.text('DeepInfra'), findsNothing);
+    expect(find.text('meta-llama/Llama-3.3-70B-Instruct'), findsNothing);
 
     await tester.enterText(find.byKey(const Key('word-input')), 'approach');
     await tester.ensureVisible(find.byKey(const Key('translate-button')));
@@ -163,15 +264,16 @@ void main() {
     );
   });
 
-  testWidgets('Test API button reports connection status', (tester) async {
+  testWidgets('connection testing is available only in Settings', (
+    tester,
+  ) async {
     await _pumpApp(tester, FakeTranslator());
-
-    expect(find.byKey(const Key('test-api-button')), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('test-api-button')));
+    expect(find.byKey(const Key('test-api-button')), findsNothing);
+    await tester.tap(find.byKey(const Key('settings-button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('test-api-button')));
     await tester.pumpAndSettle();
-
-    expect(find.textContaining('API OK'), findsOneWidget);
+    expect(find.text('Connection OK.'), findsOneWidget);
   });
 
   testWidgets('provider model is edited in settings', (tester) async {
@@ -180,7 +282,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('settings-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('edit-provider-openrouter')));
+    await tester.tap(find.byKey(const Key('edit-provider-button')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('provider-model-input')), findsOneWidget);
@@ -207,12 +309,12 @@ void main() {
     'provider model and API key persist immediately without page save',
     (tester) async {
       final fake = FakeTranslator();
-      final store = InMemoryAppSettingsStore();
+      final store = InMemoryAppSettingsStore(providers: [_legacyProvider]);
       await _pumpApp(tester, fake, settingsStore: store);
 
       await tester.tap(find.byKey(const Key('settings-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('edit-provider-openrouter')));
+      await tester.tap(find.byKey(const Key('edit-provider-button')));
       await tester.pumpAndSettle();
 
       await tester.enterText(
@@ -234,13 +336,15 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('persisted-model'), findsOneWidget);
+      expect(find.text('persisted-model'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await _pumpApp(tester, fake, settingsStore: store);
-
-      expect(find.text('persisted-model'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('word-input')), 'approach');
+      await tester.tap(find.byKey(const Key('translate-button')));
+      await tester.pumpAndSettle();
+      expect(fake.lastSettings!.model, 'persisted-model');
     },
   );
 
@@ -264,7 +368,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('settings-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('edit-provider-custom-1')));
+      await tester.tap(find.byKey(const Key('edit-provider-button')));
       await tester.pumpAndSettle();
 
       expect(find.text('Leave blank to keep saved key'), findsOneWidget);
@@ -301,7 +405,7 @@ void main() {
           sentence: 'Ранок був сонячний.',
         ),
       );
-      final store = InMemoryAppSettingsStore();
+      final store = InMemoryAppSettingsStore(providers: [_legacyProvider]);
       await _pumpApp(tester, fake, settingsStore: store);
       expect(find.text('English → Russian'), findsOneWidget);
 
@@ -441,6 +545,7 @@ void main() {
         ),
       ),
       settingsStore: InMemoryAppSettingsStore(
+        providers: [_legacyProvider],
         sourceLanguage: 'French',
         targetLanguage: 'Spanish',
       ),
