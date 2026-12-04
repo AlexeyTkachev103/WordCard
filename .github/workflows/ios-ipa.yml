@@ -1,0 +1,83 @@
+name: WordCard iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-ipa:
+    name: Build unsigned iOS IPA
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.8'
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install locked dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze
+        run: flutter analyze --no-pub
+
+      - name: Test
+        run: flutter test --no-pub
+
+      - name: Prepare unique test app identity
+        run: |
+          APP_VERSION="$(awk '/^version:/{print $2}' pubspec.yaml)"
+          BUILD_NAME="${APP_VERSION%%+*}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          IPA_NAME="WordCard-Autosave-v${BUILD_NAME}-run${GITHUB_RUN_NUMBER}-${SHORT_SHA}-unsigned.ipa"
+          echo "BUILD_NAME=$BUILD_NAME" >> "$GITHUB_ENV"
+          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+          sed -i '' 's/com.vestitsky.lexicard/com.vestitsky.lexicard.autosave/g' ios/Runner.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName WordCard Autosave' ios/Runner/Info.plist
+
+      - name: Build iOS test app without codesigning
+        run: >-
+          flutter build ios --release --no-codesign --no-pub
+          --build-name "$BUILD_NAME"
+          --build-number "$GITHUB_RUN_NUMBER"
+
+      - name: Verify test app identity
+        run: |
+          APP_PLIST=build/ios/iphoneos/Runner.app/Info.plist
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PLIST")" = "com.vestitsky.lexicard.autosave"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PLIST")" = "WordCard Autosave"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PLIST")" = "$BUILD_NAME"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PLIST")" = "$GITHUB_RUN_NUMBER"
+
+      - name: Package unique unsigned IPA in output
+        run: |
+          rm -rf output
+          mkdir -p output/Payload
+          cp -R build/ios/iphoneos/Runner.app output/Payload/Runner.app
+          cd output
+          zip -qry "$IPA_NAME" Payload
+          unzip -tq "$IPA_NAME"
+          shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256"
+          rm -rf Payload
+
+      - name: Upload unsigned test IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordCard-autosave-ios
+          path: output/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14

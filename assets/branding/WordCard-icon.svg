@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>WordCard</title>
+  <desc>Minimal black and white icon with two overlapping flashcards and a bold W.</desc>
+  <rect width="1024" height="1024" fill="#080808"/>
+  <g transform="scale(1.071129707) translate(-145 -149)">
+    <path d="M497 445 L500 432 C510 391 553 361 596 371 L848 420 C897 430 925 472 914 519 L857 786 C850 815 839 831 817 839" fill="none" stroke="#fff" stroke-width="33" stroke-linejoin="round"/>
+    <rect x="306" y="456" width="524" height="450" rx="113" fill="#080808"/>
+    <rect x="314" y="464" width="508" height="434" rx="106" fill="#fff"/>
+    <path d="M445 591 H465 Q477 591 482 606 L512 709 L545 605 Q550 591 565 591 H577 Q591 591 596 605 L627 710 L658 605 Q663 591 679 591 H695 Q716 591 711 609 L659 758 Q653 775 637 775 H616 Q601 775 596 760 L570 663 L540 759 Q535 775 519 775 H497 Q482 775 477 760 L429 611 Q423 591 445 591 Z" fill="#080808"/>
+  </g>
+</svg>
