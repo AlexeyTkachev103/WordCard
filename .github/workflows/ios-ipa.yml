@@ -70,14 +70,13 @@ jobs:
           cd output
           zip -qry "$IPA_NAME" Payload
           unzip -tq "$IPA_NAME"
-          shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256"
           rm -rf Payload
 
       - name: Upload unsigned test IPA
         uses: actions/upload-artifact@v4
         with:
           name: WordCard-autosave-ios
-          path: output/
+          path: output/*.ipa
           if-no-files-found: error
           overwrite: true
           retention-days: 14

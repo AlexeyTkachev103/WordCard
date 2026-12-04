@@ -53,12 +53,11 @@ The [**WordCard iOS IPA** workflow](.github/workflows/ios-ipa.yml) runs on pushe
 - Build number: the unique GitHub Actions run number
 - IPA name: `WordCard-Autosave-vVERSION-runNUMBER-COMMIT-unsigned.ipa`
 
-After a successful run, download `WordCard-autosave-ios` from the run's **Artifacts** section. It contains the IPA and its SHA-256 checksum. With the GitHub CLI, you can download and verify it locally:
+Download versioned unsigned IPAs from [GitHub Releases](https://github.com/AlexeyTkachev103/WordCard/releases). For an individual CI build, download the `WordCard-autosave-ios` artifact from the successful run's **Artifacts** section, or use the GitHub CLI:
 
 ```bash
 gh run list --workflow ios-ipa.yml
 gh run download RUN_ID --name WordCard-autosave-ios --dir output
-(cd output && shasum -a 256 -c ./*.ipa.sha256)
 ```
 
 The separate bundle identifier makes iOS and re-signing tools recognize this test build as a different app. Its data is separate from the original `com.vestitsky.lexicard` app. Future autosave test builds keep this identifier so their data can persist across upgrades.
