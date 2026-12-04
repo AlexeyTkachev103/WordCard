@@ -45,19 +45,19 @@ The editable app icon is [`assets/branding/WordCard-icon.svg`](assets/branding/W
 
 The [**WordCard iOS IPA** workflow](.github/workflows/ios-ipa.yml) runs on pushes to `main`. To run it manually, open **Actions → WordCard iOS IPA → Run workflow** on GitHub. It builds an unsigned test app with:
 
-- Display name: `WordCard Autosave`
+- Display name: `WordCard`
 - Bundle identifier: `com.vestitsky.lexicard.autosave`
-- Build number: the unique GitHub Actions run number
-- IPA name: `WordCard-Autosave-vVERSION-runNUMBER-COMMIT-unsigned.ipa`
+- Version and build number: the version in `pubspec.yaml` and the GitHub Actions run number
+- IPA name: `WordCard.ipa`
 
-Download the versioned IPA from the `WordCard-autosave-ios` artifact on a successful run, or use the GitHub CLI:
+The IPA is available only as a GitHub Actions artifact, not a GitHub Release. Download the `WordCard` artifact from a successful run, or use the GitHub CLI:
 
 ```bash
 gh run list --workflow ios-ipa.yml
-gh run download RUN_ID --name WordCard-autosave-ios --dir output
+gh run download RUN_ID --name WordCard --dir output
 ```
 
-The separate bundle identifier makes iOS and re-signing tools recognize this test build as a different app. Its data is separate from the original `com.vestitsky.lexicard` app. Future autosave test builds keep this identifier so their data can persist across upgrades.
+The test builds keep the same bundle identifier so their data can persist across upgrades. This identifier is separate from the original `com.vestitsky.lexicard` app.
 
 The unsigned IPA cannot be installed directly on a physical iPhone. Sign it with valid signing and provisioning before sideloading. TestFlight also requires an appropriately signed build.
 
